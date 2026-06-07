@@ -413,6 +413,64 @@
         .btn-outline:hover { background: rgba(255,255,255,0.08); color: #fff; border-color: rgba(255,255,255,0.2); }
         #import-input { display: none; }
         .badge { cursor: pointer; }
+
+        .toast-container {
+            position: fixed;
+            bottom: 1.5rem;
+            right: 1.5rem;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            max-width: 360px;
+        }
+        .toast {
+            background: rgba(20,20,40,0.95);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 14px;
+            padding: 0.85rem 1.1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+            animation: toastIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            font-size: 0.82rem;
+        }
+        .toast.out { animation: toastOut 0.3s ease forwards; }
+        @keyframes toastIn { from { opacity: 0; transform: translateX(100px); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes toastOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(100px); } }
+        .toast .toast-icon { font-size: 1.2rem; }
+        .toast .toast-msg { flex: 1; color: #e0e0e0; }
+        .toast.success .toast-icon { color: #4ade80; }
+        .toast.error .toast-icon { color: #f87171; }
+        .toast.info .toast-icon { color: #60a5fa; }
+
+        .notif-btn {
+            position: relative;
+            padding: 0.4rem 0.8rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            cursor: pointer;
+            font-family: inherit;
+            font-weight: 600;
+            transition: all 0.3s;
+            background: rgba(96,165,250,0.15);
+            color: #60a5fa;
+            border: 1px solid rgba(96,165,250,0.2);
+        }
+        .notif-btn:hover { background: rgba(96,165,250,0.25); }
+        .notif-btn.active { background: rgba(74,222,128,0.15); color: #4ade80; border-color: rgba(74,222,128,0.2); }
+        .notif-btn .dot {
+            display: inline-block;
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background: #f87171;
+            margin-right: 0.3rem;
+            animation: pulse-dot 2s ease-in-out infinite;
+        }
+        .notif-btn.active .dot { background: #4ade80; }
     </style>
 </head>
 <body>
@@ -429,8 +487,11 @@
         <button class="btn btn-outline" style="padding:0.4rem 0.8rem;font-size:0.75rem;border-radius:8px" onclick="exportData()">Export</button>
         <button class="btn btn-outline" style="padding:0.4rem 0.8rem;font-size:0.75rem;border-radius:8px" onclick="document.getElementById('import-input').click()">Import</button>
         <input type="file" id="import-input" accept=".json" onchange="importData(event)">
+        <button class="notif-btn" id="notif-btn" onclick="toggleNotif()"><span class="dot"></span>Notif</button>
     </div>
 </div>
+
+<div class="toast-container" id="toast-container"></div>
 
 <div class="container">
 
@@ -545,6 +606,9 @@
                 <input type="text" id="hutang-desc" placeholder="Deskripsi">
                 <input type="text" inputmode="numeric" id="hutang-value" placeholder="Jumlah" oninput="formatRupiah(this)">
                 <input type="text" id="hutang-to" placeholder="Kepada">
+                <input type="date" id="hutang-due">
+            </div>
+            <div style="display:flex;gap:0.5rem;margin-bottom:0.75rem">
                 <button class="btn btn-primary" onclick="addHutang()">Tambah</button>
             </div>
             <div id="hutang-list"></div>
@@ -733,11 +797,13 @@ function addTransaction() {
     document.getElementById('trans-desc').value = '';
     document.getElementById('trans-value').value = '';
     document.getElementById('trans-category').value = '';
+    toast(editId ? 'Transaksi diupdate' : 'Transaksi ditambahkan', 'success');
 }
 
 function deleteTransaction(id) {
     data.transactions = data.transactions.filter(t => t.id !== id);
     saveData(); renderAll();
+    toast('Transaksi dihapus', 'error');
 }
 
 function editTransaction(id) {
@@ -845,6 +911,7 @@ function togglePrayer(date, name) {
 function deletePrayer(date) {
     data.prayers = data.prayers.filter(p => p.date !== date);
     saveData(); renderAll();
+    toast('Catatan sholat dihapus', 'error');
 }
 
 function renderSholat() {
@@ -940,14 +1007,23 @@ function renderBudget() {
     } else {
         hEl.innerHTML = data.hutang.map((h, i) => {
             const isLunas = h.status === 'lunas';
-            return `<div class="hutang-item">
-                <span>${h.desc} ${formatTo(h.to)}</span>
-                <span style="display:flex;align-items:center;gap:0.5rem">
-                    <span style="${isLunas ? 'text-decoration:line-through;color:#666' : ''}">${fmt(h.value)}</span>
-                    <span class="${isLunas ? 'lunas' : ''}" style="${!isLunas ? 'color:#f87171;font-size:0.65rem;font-weight:600' : 'font-size:0.65rem'}">${isLunas ? 'LUNAS' : 'BELUM'}</span>
-                    <button class="btn btn-sm ${isLunas ? 'btn-success' : 'btn-outline'}" onclick="toggleHutang(${i})" style="padding:0.2rem 0.5rem;font-size:0.6rem">${isLunas ? 'Batal' : 'Bayar'}</button>
-                    <button class="btn btn-danger btn-sm" onclick="deleteHutang(${i})" style="padding:0.2rem 0.5rem;font-size:0.6rem">Hapus</button>
-                </span>
+            const due = h.dueDate ? new Date(h.dueDate + 'T00:00:00') : null;
+            const today = new Date(); today.setHours(0,0,0,0);
+            const overdue = due && !isLunas && due < today;
+            const dueSoon = due && !isLunas && !overdue && (due - today) / (1000*60*60*24) <= 3;
+            const dueStr = due ? due.toLocaleDateString('id-ID', {day:'numeric', month:'short'}) : '';
+            const dueClass = overdue ? 'color:#f87171' : dueSoon ? 'color:#fbbf24' : 'color:#888';
+            return `<div class="hutang-item" style="flex-direction:column;gap:0.25rem">
+                <div style="display:flex;justify-content:space-between;align-items:center;width:100%">
+                    <span>${h.desc} ${formatTo(h.to)}</span>
+                    <span style="display:flex;align-items:center;gap:0.5rem">
+                        <span style="${isLunas ? 'text-decoration:line-through;color:#666' : ''}">${fmt(h.value)}</span>
+                        <span class="${isLunas ? 'lunas' : ''}" style="${!isLunas ? 'color:#f87171;font-size:0.65rem;font-weight:600' : 'font-size:0.65rem'}">${isLunas ? 'LUNAS' : 'BELUM'}</span>
+                        <button class="btn btn-sm ${isLunas ? 'btn-success' : 'btn-outline'}" onclick="toggleHutang(${i})" style="padding:0.2rem 0.5rem;font-size:0.6rem">${isLunas ? 'Batal' : 'Bayar'}</button>
+                        <button class="btn btn-danger btn-sm" onclick="deleteHutang(${i})" style="padding:0.2rem 0.5rem;font-size:0.6rem">Hapus</button>
+                    </span>
+                </div>
+                ${dueStr ? `<div style="font-size:0.65rem;${dueClass}">Jatuh tempo: ${dueStr}${overdue ? ' (terlambat!)' : ''}</div>` : ''}
             </div>`;
         }).join('');
     }
@@ -959,22 +1035,28 @@ function addHutang() {
     const desc = document.getElementById('hutang-desc').value.trim();
     const value = parseRupiah(document.getElementById('hutang-value').value) || 0;
     const to = document.getElementById('hutang-to').value.trim();
+    const dueDate = document.getElementById('hutang-due').value || '';
     if (!desc || value <= 0) return alert('Isi dengan benar!');
-    data.hutang.push({ desc, value, to, status: 'belum' });
+    data.hutang.push({ desc, value, to, status: 'belum', dueDate });
     saveData(); renderAll();
     document.getElementById('hutang-desc').value = '';
     document.getElementById('hutang-value').value = '';
     document.getElementById('hutang-to').value = '';
+    document.getElementById('hutang-due').value = '';
+    toast('Hutang ditambahkan', 'success');
 }
 
 function deleteHutang(i) {
     data.hutang.splice(i, 1);
     saveData(); renderAll();
+    toast('Hutang dihapus', 'error');
 }
 
 function toggleHutang(i) {
-    data.hutang[i].status = data.hutang[i].status === 'lunas' ? 'belum' : 'lunas';
+    const baru = data.hutang[i].status === 'lunas' ? 'belum' : 'lunas';
+    data.hutang[i].status = baru;
     saveData(); renderAll();
+    toast(baru === 'lunas' ? 'Hutang ditandai lunas' : 'Hutang dikembalikan ke belum', baru === 'lunas' ? 'success' : 'info');
 }
 
 // ====================== JADWAL ======================
@@ -1026,11 +1108,13 @@ function addJualan() {
     saveData(); renderAll();
     document.getElementById('jualan-item').value = '';
     document.getElementById('jualan-jumlah').value = '';
+    toast('Penjualan ditambahkan', 'success');
 }
 
 function deleteJualan(id) {
     data.jualan = data.jualan.filter(j => j.id !== id);
     saveData(); renderAll();
+    toast('Penjualan dihapus', 'error');
 }
 
 function addBiaya() {
@@ -1164,9 +1248,16 @@ function renderAll() {
     } else {
         dbHutangEl.innerHTML = belumLunas.map(h => {
             const kepada = h.to ? `<span style="color:#888;font-size:0.7rem">→ ${h.to}</span>` : '';
-            return `<div class="hutang-item" style="font-size:0.8rem">
-                <span>${h.desc} ${kepada}</span>
-                <span style="color:#f87171;font-weight:600">${fmt(h.value)}</span>
+            const due = h.dueDate ? new Date(h.dueDate + 'T00:00:00') : null;
+            const today = new Date(); today.setHours(0,0,0,0);
+            const overdue = due && due < today;
+            const dueStr = due ? due.toLocaleDateString('id-ID', {day:'numeric', month:'short'}) : '';
+            return `<div class="hutang-item" style="font-size:0.8rem;flex-direction:column;gap:0.15rem">
+                <div style="display:flex;justify-content:space-between;width:100%">
+                    <span>${h.desc} ${kepada}</span>
+                    <span style="color:#f87171;font-weight:600">${fmt(h.value)}</span>
+                </div>
+                ${dueStr ? `<div style="font-size:0.6rem;${overdue ? 'color:#f87171' : 'color:#888'}">JT: ${dueStr}${overdue ? ' ⚠️' : ''}</div>` : ''}
             </div>`;
         }).join('');
     }
@@ -1180,6 +1271,7 @@ function exportData() {
     a.download = 'ariesta_backup_' + todayStr() + '.json';
     a.click();
     URL.revokeObjectURL(a.href);
+    toast('Data berhasil diexport', 'success');
 }
 
 function importData(event) {
@@ -1194,7 +1286,7 @@ function importData(event) {
             data = imported;
             saveData();
             renderAll();
-            alert('Data berhasil diimport!');
+            toast('Data berhasil diimport!', 'success');
         } catch(err) {
             alert('File tidak valid: ' + err.message);
         }
@@ -1203,12 +1295,156 @@ function importData(event) {
     event.target.value = '';
 }
 
+// ====================== NOTIFICATIONS ======================
+function toast(msg, type = 'info', duration = 3000) {
+    const container = document.getElementById('toast-container');
+    const icons = { success: '✓', error: '✗', info: '●' };
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.innerHTML = `<span class="toast-icon">${icons[type] || '●'}</span><span class="toast-msg">${msg}</span>`;
+    container.appendChild(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, duration);
+}
+
+let notifEnabled = false;
+let notifInterval = null;
+let swRegistration = null;
+
+// Register Service Worker
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').then(reg => {
+        swRegistration = reg;
+        console.log('SW registered');
+    }).catch(() => {});
+}
+
+function kirimNotif(title, body) {
+    if (!notifEnabled || Notification.permission !== 'granted') return;
+    // Try SW first (works in background), fallback to normal notification
+    if (swRegistration && swRegistration.active) {
+        swRegistration.active.postMessage({ type: 'notification', title, body, tag: 'ariesta-' + Date.now() });
+    } else {
+        try { new Notification(title, { body, icon: '', tag: 'ariesta-' + Date.now(), requireInteraction: true }); } catch(e) {}
+    }
+}
+
+function toggleNotif() {
+    if (notifEnabled) {
+        notifEnabled = false;
+        clearInterval(notifInterval);
+        document.getElementById('notif-btn').classList.remove('active');
+        document.getElementById('notif-btn').innerHTML = '<span class="dot"></span>Notif';
+        toast('Notifikasi dimatikan', 'info');
+        localStorage.setItem('ariesta_notif', 'off');
+        return;
+    }
+    if (!('Notification' in window)) {
+        toast('Browser tidak support notifikasi', 'error');
+        return;
+    }
+    if (Notification.permission === 'denied') {
+        toast('Izin notifikasi diblokir, buka pengaturan browser', 'error');
+        return;
+    }
+    Notification.requestPermission().then(perm => {
+        if (perm === 'granted') {
+            notifEnabled = true;
+            document.getElementById('notif-btn').classList.add('active');
+            document.getElementById('notif-btn').innerHTML = '<span class="dot"></span>Nyala';
+            localStorage.setItem('ariesta_notif', 'on');
+            toast('Notifikasi aktif!', 'success');
+            startNotifReminders();
+            new Notification('🔔 Notifikasi Aktif', { body: 'Ariesta akan mengingatkan sholat dan hutangmu!', icon: '' });
+        } else {
+            toast('Izin notifikasi ditolak', 'error');
+        }
+    });
+}
+
+function kirimNotif(title, body) {
+    if (!notifEnabled || Notification.permission !== 'granted') return;
+    try { new Notification(title, { body, icon: '' }); } catch(e) {}
+}
+
+function startNotifReminders() {
+    if (notifInterval) clearInterval(notifInterval);
+    notifInterval = setInterval(() => {
+        const now = new Date();
+        const h = now.getHours(), m = now.getMinutes();
+
+        // Approximate prayer times for Indonesia (WIB)
+        const prayers = [
+            { name: 'Subuh', hour: 4, min: 30 },
+            { name: 'Duhur', hour: 12, min: 0 },
+            { name: 'Asar', hour: 15, min: 0 },
+            { name: 'Magrib', hour: 18, min: 0 },
+            { name: 'Isya', hour: 19, min: 15 }
+        ];
+
+        prayers.forEach(p => {
+            const totalMenit = h * 60 + m;
+            const waktuSholat = p.hour * 60 + p.min;
+            const sepuluhSebelum = waktuSholat - 10;
+
+            // 10 menit sebelum
+            if (totalMenit === sepuluhSebelum) {
+                kirimNotif('🕌 Segera Sholat', `10 menit lagi masuk waktu ${p.name}. Siap-siap!`);
+            }
+            // Waktu sholat tiba
+            if (totalMenit === waktuSholat) {
+                kirimNotif('🕌 Waktu Sholat', `Sudah masuk waktu ${p.name}. Jangan lupa sholat!`);
+            }
+        });
+
+        // Daily reminder: unpaid debts at 8 PM
+        if (h === 20 && m === 0) {
+            const belum = data.hutang.filter(h => h.status !== 'lunas');
+            if (belum.length > 0) {
+                kirimNotif('💰 Hutang Belum Lunas', `Kamu punya ${belum.length} hutang belum dibayar. Total: ${fmt(belum.reduce((s, h) => s + h.value, 0))}`);
+            }
+        }
+
+        // Due date reminder: check every hour for debts due today or overdue
+        if (m === 0) {
+            const today = new Date(); today.setHours(0,0,0,0);
+            const dueToday = data.hutang.filter(h => h.status !== 'lunas' && h.dueDate);
+            dueToday.forEach(h => {
+                const due = new Date(h.dueDate + 'T00:00:00');
+                const diff = Math.round((due - today) / (1000*60*60*24));
+                if (diff === 0) {
+                    kirimNotif('⏰ Jatuh Tempo Hari Ini', `Hutang "${h.desc}" sebesar ${fmt(h.value)} harus dibayar hari ini!`);
+                } else if (diff < 0 && diff > -1) {
+                    kirimNotif('⚠️ Hutang Terlambat', `Hutang "${h.desc}" sebesar ${fmt(h.value)} sudah lewat jatuh tempo!`);
+                }
+            });
+        }
+
+        // Reminder to record today's prayers at 9 PM
+        if (h === 21 && m === 0) {
+            const todayPrayer = data.prayers.find(p => p.date === todayStr());
+            if (!todayPrayer) {
+                kirimNotif('📝 Catatan Sholat', 'Hari ini belum catat sholat. Yuk catat!');
+            }
+        }
+    }, 60000); // check every minute
+}
+
 // ====================== INIT ======================
 document.addEventListener('DOMContentLoaded', () => {
     // Set default date
     document.getElementById('trans-date').value = todayStr();
     document.getElementById('prayer-date').value = todayStr();
     document.getElementById('schedule-date').value = todayStr();
+
+    // Restore notification state
+    const notifState = localStorage.getItem('ariesta_notif');
+    if (notifState === 'on' && 'Notification' in window && Notification.permission === 'granted') {
+        notifEnabled = true;
+        document.getElementById('notif-btn').classList.add('active');
+        document.getElementById('notif-btn').innerHTML = '<span class="dot"></span>Nyala';
+        startNotifReminders();
+    }
+
     renderAll();
 });
 </script>
